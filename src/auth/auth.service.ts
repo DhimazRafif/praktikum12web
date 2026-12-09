@@ -1,9 +1,10 @@
+// src/auth/auth.service.ts
 import {
   ConflictException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ResgisterDto } from './dto/register-auth.dto.js';
+import { RegisterDto } from './dto/register-auth.dto.js';
 import { LoginDto } from './dto/login-auth.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import * as bcrypt from 'bcrypt';
@@ -21,7 +22,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async register(dto: ResgisterDto) {
+  async register(dto: RegisterDto) {
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email },
     });
@@ -33,7 +34,7 @@ export class AuthService {
       data: { email: dto.email, passwordHash },
       select: { id: true, email: true, role: true },
     });
-    return this.IssueToken(user);
+    return this.issueToken(user);
   }
 
   async login(dto: LoginDto) {
@@ -44,46 +45,52 @@ export class AuthService {
       throw new UnauthorizedException('Email atau password salah');
     }
 
-    const password = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!user) {
+    const isPasswordValid = await bcrypt.compare(
+      dto.password,
+      user.passwordHash,
+    );
+    if (!isPasswordValid) {
       throw new UnauthorizedException('Email atau password salah');
     }
-    return this.IssueToken({
+
+    return this.issueToken({
       id: user.id,
       email: user.email,
       role: user.role,
     });
   }
 
-  private async IssueToken(User: { id: string; email: string; role: Role }) {
+  private async issueToken(user: { id: string; email: string; role: Role }) {
     const refreshToken = this.generateRawToken();
     await this.prisma.refreshToken.create({
       data: {
         tokenHash: this.hashToken(refreshToken),
-        userId: User.id,
+        userId: user.id,
         expiredAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
       },
     });
     return {
-      accessToken: this.signAccessToken(User.id, User.email),
+      accessToken: this.signAccessToken(user.id, user.email, user.role),
       refreshToken,
-      User,
+      user,
     };
   }
 
-  private signAccessToken(sub: string, email: string) {
-    return this.jwtService.sign({ sub, email });
+  private signAccessToken(sub: string, email: string, role: Role) {
+    return this.jwtService.sign({ sub, email, role });
   }
+
   private generateRawToken() {
     return randomBytes(32).toString('hex');
   }
+
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
   }
 
   async refresh(rawToken?: string) {
     if (!rawToken) {
-      throw new UnauthorizedException('Refresh Token Missing');
+      throw new UnauthorizedException('Refresh token missing');
     }
     const tokenHash = this.hashToken(rawToken);
     const stored = await this.prisma.refreshToken.findUnique({
@@ -95,6 +102,7 @@ export class AuthService {
     if (!stored || stored.revokedAt || stored.expiredAt <= new Date()) {
       throw new UnauthorizedException('Invalid refresh token');
     }
+
     const newRawToken = this.generateRawToken();
     const newExpiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
 
@@ -111,10 +119,37 @@ export class AuthService {
         },
       }),
     ]);
+
     return {
-      accessToken: this.signAccessToken(stored.user.id, stored.user.email),
+      accessToken: this.signAccessToken(
+        stored.user.id,
+        stored.user.email,
+        stored.user.role,
+      ),
       refreshToken: newRawToken,
       user: stored.user,
     };
+  }
+
+  async logout(rawToken?: string) {
+    if (rawToken) {
+      const tokenHash = this.hashToken(rawToken);
+      await this.prisma.refreshToken.updateMany({
+        where: { tokenHash, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return { message: 'Logout berhasil' };
+  }
+
+  async getMe(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, role: true, createdAt: true },
+    });
+    if (!user) {
+      throw new UnauthorizedException('User tidak ditemukan');
+    }
+    return user;
   }
 }

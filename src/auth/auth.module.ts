@@ -4,6 +4,7 @@ import { AuthController } from './auth.controller.js';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { JWT_EXPIRES_IN, JWT_SECRET } from './auth.constants.js';
+import { JwtStrategy } from './strategies/jwt.strategy.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { JWT_EXPIRES_IN, JWT_SECRET } from './auth.constants.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService],
+  providers: [AuthService, JwtStrategy],
+  exports: [JwtStrategy, PassportModule],
 })
 export class AuthModule {}

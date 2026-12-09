@@ -1,11 +1,10 @@
-import { IsEmail, IsString, MinLength, MaxLength } from 'class-validator';
+import { IsEmail, IsString, MinLength } from 'class-validator';
 
-export class ResgisterDto {
+export class RegisterDto {
   @IsEmail()
   email: string;
 
   @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @MinLength(6, { message: 'Password minimal 6 karakter' })
   password: string;
 }
